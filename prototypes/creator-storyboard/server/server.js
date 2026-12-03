@@ -7,10 +7,9 @@ import dotenv from 'dotenv';
 import { Agent, setGlobalDispatcher } from 'undici';
 import { GoogleGenAI } from '@google/genai';
 
-// Single shared .env at the repo root - every prototype's backend reads
-// from here instead of keeping its own separate .env file.
+// The standalone project uses its own .env, with the monorepo root as a fallback.
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
+dotenv.config({ path: [path.resolve(__dirname, '../.env'), path.resolve(__dirname, '../../../.env')], quiet: true });
 
 // On networks where IPv6 is advertised but not actually routable, Node's
 // fetch (built on undici) races IPv6 addresses alongside IPv4 ones and
@@ -76,6 +75,50 @@ const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
 // soon as Google or OpenRouter can serve images, this is never reached.
 function freeRendererUrl(prompt) {
   return `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=768&height=768&nologo=true`;
+}
+
+async function requestOpenRouter(endpoint, apiKey, body) {
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(90000),
+  });
+  const data = await response.json();
+  if (!response.ok || data.error) {
+    throw new Error(data.error?.message || `OpenRouter request failed (HTTP ${response.status}).`);
+  }
+  return data;
+}
+
+async function generateOpenRouterText(apiKey, systemInstruction, prompt, maxTokens) {
+  const data = await requestOpenRouter(OPENROUTER_URL, apiKey, {
+    model: 'openai/gpt-4o-mini',
+    messages: [{ role: 'system', content: systemInstruction }, { role: 'user', content: prompt }],
+    response_format: { type: 'json_object' },
+    max_tokens: maxTokens,
+  });
+  const result = data.choices?.[0]?.message?.content;
+  if (!result) throw new Error('OpenRouter returned no text.');
+  return result;
+}
+
+async function generateRecraftPreview(apiKey, frame, character) {
+  const data = await requestOpenRouter('https://openrouter.ai/api/v1/images', apiKey, {
+    model: 'recraft/recraft-v4.1-flash-v2',
+    aspect_ratio: '9:16',
+    n: 1,
+    prompt: [
+      `Capture this exact moment: ${frame.action || frame.scene}`,
+      frame.scene && `Camera and composition: ${frame.scene}`,
+      'For serum application, show fingertips touching the cheek at a small visible dab of serum, with the bottle away from the face.',
+      character && `When the creator is visible, use this appearance: ${character}`,
+      'Professional commercial storyboard in clean, continuous ink outlines with natural anatomy and a white background. Use muted blush pink only on the product. Keep the decisive gesture, key prop, and contact point in frame. No shading, paper texture, captions, or decorative borders.',
+    ].filter(Boolean).join(' '),
+  });
+  const image = data.data?.[0]?.b64_json;
+  if (!image) throw new Error('Recraft returned no image.');
+  return `data:image/png;base64,${image}`;
 }
 
 function resolveApiKey(frontendKey) {
@@ -152,19 +195,25 @@ function readableErrorMessage(error) {
 }
 
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true, hasServerKey: Boolean(process.env.GEMINI_API_KEY) });
+  res.json({ ok: true, hasServerKey: Boolean(process.env.GEMINI_API_KEY), hasOpenRouterKey: Boolean(process.env.OPENROUTER_API_KEY) });
 });
 
 app.post('/api/generate', async (req, res) => {
-  const { apiKey: frontendKey, textModel, imageModel, contentGoal, targetAudience, brief, script } = req.body;
+  const { apiKey: frontendKey, provider = 'gemini', textModel, imageModel, contentGoal, targetAudience, brief, script } = req.body;
 
-  const apiKey = resolveApiKey(frontendKey);
+  const providedKey = typeof frontendKey === 'string' ? frontendKey.trim() : '';
+  if (providedKey.startsWith('sk-or-') && provider !== 'openrouter') {
+    return res.status(400).json({ error: 'Select OpenRouter + Recraft preview to use an OpenRouter key.' });
+  }
+  const apiKey = provider === 'openrouter'
+    ? providedKey || process.env.OPENROUTER_API_KEY
+    : resolveApiKey(providedKey);
   if (!apiKey) {
-    return res.status(400).json({ error: 'No Gemini API key found. Paste one in Advanced Settings or add GEMINI_API_KEY to server/.env.' });
+    return res.status(400).json({ error: provider === 'openrouter' ? 'Add OPENROUTER_API_KEY to the root .env or enter it in Advanced Model Settings.' : 'Add GEMINI_API_KEY to the root .env or enter it in Advanced Model Settings.' });
   }
 
   try {
-    const ai = new GoogleGenAI({ apiKey });
+    const ai = provider === 'openrouter' ? null : new GoogleGenAI({ apiKey });
 
     const systemInstruction = `You are an expert advertising storyboard artist turning a creator's script into an annotated shot list.
 Break the script into exactly ${FRAME_COUNT} logical visual frames (shots).
@@ -203,7 +252,9 @@ Output JSON object format:
   ]
 }`;
 
-    const textResponse = await ai.models.generateContent({
+    const textResponse = provider === 'openrouter'
+      ? { text: await generateOpenRouterText(apiKey, systemInstruction, userPrompt, 1800) }
+      : await ai.models.generateContent({
       model: textModel || 'gemini-3.6-flash',
       contents: userPrompt,
       config: {
@@ -237,6 +288,14 @@ Output JSON object format:
 
     const framesWithImages = await Promise.all(
       frames.map(async (frame, index) => {
+        if (provider === 'openrouter') {
+          if (index !== 0) return { ...frame, imageUrl: null, imageSource: 'skipped' };
+          try {
+            return { ...frame, imageUrl: await generateRecraftPreview(apiKey, frame, character), imageSource: 'recraft' };
+          } catch (error) {
+            return { ...frame, imageUrl: null, imageError: readableErrorMessage(error) };
+          }
+        }
         if (index >= IMAGE_FRAME_LIMIT) {
           return { ...frame, imageUrl: null, imageSource: 'skipped' };
         }
@@ -286,7 +345,7 @@ Output JSON object format:
 
 app.post('/api/pitch', async (req, res) => {
   const {
-    apiKey: frontendKey,
+    apiKey: frontendKey, provider = 'gemini',
     textModel,
     creatorName,
     creatorNiche,
@@ -296,16 +355,22 @@ app.post('/api/pitch', async (req, res) => {
     script,
   } = req.body;
 
-  const apiKey = resolveApiKey(frontendKey);
+  const providedKey = typeof frontendKey === 'string' ? frontendKey.trim() : '';
+  if (providedKey.startsWith('sk-or-') && provider !== 'openrouter') {
+    return res.status(400).json({ error: 'Select OpenRouter + Recraft preview to use an OpenRouter key.' });
+  }
+  const apiKey = provider === 'openrouter'
+    ? providedKey || process.env.OPENROUTER_API_KEY
+    : resolveApiKey(providedKey);
   if (!apiKey) {
-    return res.status(400).json({ error: 'No Gemini API key found. Paste one in Advanced Settings or add GEMINI_API_KEY to server/.env.' });
+    return res.status(400).json({ error: provider === 'openrouter' ? 'Add OPENROUTER_API_KEY to the root .env or enter it in Advanced Model Settings.' : 'Add GEMINI_API_KEY to the root .env or enter it in Advanced Model Settings.' });
   }
   if (!script) {
     return res.status(400).json({ error: 'Approve a script before generating a pitch.' });
   }
 
   try {
-    const ai = new GoogleGenAI({ apiKey });
+    const ai = provider === 'openrouter' ? null : new GoogleGenAI({ apiKey });
 
     const systemInstruction = `You write short, specific, non-cringe brand collaboration pitches on behalf of content creators.
 Avoid corporate buzzwords, avoid sounding like a template, and avoid over-using emoji. Reference concrete details
@@ -327,7 +392,9 @@ Return valid JSON with this exact shape:
   "instagram_dm": "a casual 2-4 sentence Instagram DM version, at most 1 emoji"
 }`;
 
-    const response = await ai.models.generateContent({
+    const response = provider === 'openrouter'
+      ? { text: await generateOpenRouterText(apiKey, systemInstruction, userPrompt, 1200) }
+      : await ai.models.generateContent({
       model: textModel || 'gemini-3.6-flash',
       contents: userPrompt,
       config: {
@@ -384,8 +451,8 @@ async function reportImageProviderStatus() {
 }
 
 app.listen(PORT, () => {
-  if (!process.env.GEMINI_API_KEY) {
-    console.warn('[warning] No GEMINI_API_KEY found in the root .env - the app will require a key pasted in the UI for every request.');
+  if (!process.env.GEMINI_API_KEY && !process.env.OPENROUTER_API_KEY) {
+    console.warn('[warning] No Gemini or OpenRouter API key found in the root .env - the app will require a key pasted in the UI for every request.');
   }
   console.log(`Storyboard API server running on http://localhost:${PORT}`);
   reportImageProviderStatus();

@@ -1,6 +1,7 @@
 import FrameImage from './FrameImage';
 
 const SOURCE_LABELS = {
+  recraft: 'Recraft',
   openrouter: 'via OpenRouter',
   free: 'free renderer',
 };
