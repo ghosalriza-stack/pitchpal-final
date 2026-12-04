@@ -40,16 +40,19 @@ const STORYBOARD_STYLE = [
 ].join(' ');
 
 function buildActionPrompt(frame) {
+  const action = frame.action || frame.scene || '';
   return [
-    `Capture this exact moment: ${frame.action || frame.scene}`,
+    `Main action in this image: ${action}`,
     frame.scene && `Camera and composition: ${frame.scene}`,
-    'Depict one instant from the scripted action. If camera notes conflict with the action, preserve the action and adjust framing to show it.',
+    'Render one full-frame image in one location from one camera viewpoint at one instant. Use a single continuous composition. Exclude collages, stacked panels, inset shots, and other points in time. If camera notes conflict with the main action, adjust the framing to show that action.',
     'Give each prop a physically plausible orientation and grip for what the subject is doing. Keep hands, props, their contact points, and the visible result in frame. Match the specified count and placement of objects, and keep their appearance consistent across shots.',
-    'Prefer a clear gesture, an unobstructed subject, and only the props needed for this shot. Exclude incidental movements, extra hands, and actions from later shots.',
-    'For a product reveal or label-display shot with a bottle, hold the bottle upright, with its flat base down and its cap or pump closed at the top. Face the front label toward the camera and grip the sides or base so the label is visible. Keep the presenter upright and the bottle beside the face or at chest height. Show dispensing or application only when the shot explicitly calls for it.',
-    'Make the scripted action readable at thumbnail size. Prioritize the contact point and the visible result over faces, scenery, or packaging. Use a tight detail shot when the action happens on skin.',
-    'For a swatch comparison, show the exact number of distinct color strokes directly on the skin. Place side-by-side swatches on the back of one hand unless the shot explicitly calls for separate hands. Leave a clear strip of bare skin between strokes and show their different shades or finishes. Keep fingers clear of the finished swatches. If the shot shows a swatch being applied, show the applicator tip touching the skin at the end of the stroke. Omit faces, mirrors, captions, and color labels in this close-up.',
-    'For serum application, show fingertips touching the cheek at a small visible dab of serum, with the bottle away from the face.',
+    'Prefer a clear gesture, an unobstructed subject, and only the people and props that belong to this shot. Exclude incidental movements, extra hands, and actions from later shots.',
+    /\bbottles?\b/i.test(action) && /\b(show\w*|display\w*|reveal\w*|label|introduc\w*|holds? up)\b/i.test(action) &&
+      !/\b(pour\w*|dispens\w*|squeez\w*|drip\w*|appl(?:y|ies|ying)|open\w*)\b/i.test(action) &&
+      'For a product reveal or label-display shot with a bottle, hold the bottle upright, with its flat base down and its cap or pump closed at the top. Face the front label toward the camera and grip the sides or base so the label is visible. Keep the presenter upright and the bottle beside the face or at chest height. Show dispensing or application only when the shot explicitly calls for it.',
+    'Make the scripted action readable at thumbnail size. Prioritize the contact point and the visible result over faces, scenery, or packaging. Use a tight detail shot for small gestures or objects.',
+    /\bswatch(?:es|ing)?\b/i.test(action) && 'For a swatch comparison, show the exact number of distinct color strokes directly on the skin. Place side-by-side swatches on the back of one hand unless the shot explicitly calls for separate hands. Leave a clear strip of bare skin between strokes and show their different shades or finishes. Keep fingers clear of the finished swatches. If the shot shows a swatch being applied, show the applicator tip touching the skin at the end of the stroke. Omit faces, mirrors, captions, and color labels in this close-up.',
+    /\bserum\b/i.test(action) && /\b(cheek|face)\b/i.test(action) && /\b(appl(?:y|ies|ying)|pat\w*|dab\w*|tap\w*)\b/i.test(action) && 'For serum application, show fingertips touching the cheek at a small visible dab of serum, with the bottle away from the face.',
   ].filter(Boolean).join(' ');
 }
 
@@ -61,7 +64,7 @@ function buildImagePrompt(frame, character) {
   const sentence = (value) => String(value || '').trim().replace(/\.+$/, '');
   const parts = [buildActionPrompt(frame), STORYBOARD_STYLE];
 
-  if (character) parts.push(`The recurring character in every panel: ${sentence(character)}.`);
+  if (character) parts.push(`If the recurring character is visible in this shot, use this appearance: ${sentence(character)}.`);
 
   if (frame.on_screen_text) {
     parts.push(`Bold hand-lettered all-caps headline inside the panel reading "${frame.on_screen_text}".`);
@@ -124,7 +127,7 @@ async function generateRecraftPreview(apiKey, frame, character) {
     prompt: [
       buildActionPrompt(frame),
       character && `When the creator is visible, use this appearance: ${character}`,
-      'Professional commercial storyboard in clean, continuous ink outlines with natural anatomy and a white background. Use color only for the featured product and visible swatches. Preserve the shade differences described in the shot. Keep the decisive gesture, key prop, and contact point in frame. No shading, paper texture, captions, or decorative borders.',
+      'Professional commercial storyboard in clean, continuous ink outlines with natural anatomy and a white background. Use color only to make details specified in this shot easier to read. Keep the decisive gesture, key prop, and contact point in frame. No shading, paper texture, captions, or decorative borders.',
     ].filter(Boolean).join(' '),
   });
   const image = data.data?.[0]?.b64_json;
@@ -239,8 +242,8 @@ For each frame provide:
 5. 'speech_bubble': a very short line the character says in a bubble, at most 6 words. Use "" when a panel needs none.
 6. 'annotations': 0 to 3 very short labels (1 to 3 words each) that arrows point at, calling out a product feature or detail visible in the drawing.
 
-For every shot, describe a single visible action with enough physical detail to draw it. When hands interact with a prop, specify who holds it, how it is oriented, what touches what, and the visible result. Preserve any counts and placements the script requests.
-When a shot introduces a bottle or shows its label, specify its upright orientation, closed cap, front-facing label, and where the creator grips it. Keep the reveal, dispensing, and application as distinct actions when they appear as separate beats in the script.
+For every shot, choose one instant in one location and describe one continuous camera view. Put changes of location or action in separate shots. Use only people, products, and setting details supported by the script or brief. Describe the chosen action with enough physical detail to draw it. When hands interact with a prop, specify who holds it, how it is oriented, what touches what, and the visible result. Preserve any counts and placements the script requests.
+For a product reveal, show it in its normal display position with its recognizable front facing the camera. Keep display and use as distinct actions when they appear as separate beats in the script.
 
 Keep the language concrete and visual. Return valid JSON only.`;
 
@@ -253,15 +256,15 @@ ${script}
 
 Output JSON object format:
 {
-  "character": "Sarah, mid-20s woman with long wavy hair, casual linen shirt",
+  "character": "Appearance of the recurring subject if present",
   "frames": [
     {
       "action": "Description of the action...",
       "voiceover": "Spoken line...",
-      "scene": "Close-up of the character looking frustrated at her reflection, bathroom mirror behind her",
-      "on_screen_text": "TIRED OF THIS?",
-      "speech_bubble": "Sticky and greasy!",
-      "annotations": ["HEAVY FORMULA", "NO GLOW"]
+      "scene": "One camera angle, one location, and the visible action",
+      "on_screen_text": "",
+      "speech_bubble": "",
+      "annotations": []
     }
   ]
 }`;
