@@ -111,6 +111,7 @@ async function generateRecraftPreview(apiKey, frame, character) {
     prompt: [
       `Capture this exact moment: ${frame.action || frame.scene}`,
       frame.scene && `Camera and composition: ${frame.scene}`,
+      'For a product reveal or label-display shot with a bottle, hold the bottle upright, with its flat base down and its cap or pump closed at the top. Face the front label toward the camera and grip the sides or base so the label is visible. Keep the presenter upright and the bottle beside the face or at chest height. Show dispensing or application only when the shot explicitly calls for it.',
       'Make the scripted action readable at thumbnail size. Prioritize the contact point and the visible result over faces, scenery, or packaging. Use a tight detail shot when the action happens on skin.',
       'For a swatch comparison, show the exact number of distinct color strokes directly on the skin. Place side-by-side swatches on the back of one hand unless the shot explicitly calls for separate hands. Leave a clear strip of bare skin between strokes and show their different shades or finishes. Keep fingers clear of the finished swatches. If the shot shows a swatch being applied, show the applicator tip touching the skin at the end of the stroke. Omit faces, mirrors, captions, and color labels in this close-up.',
       'For serum application, show fingertips touching the cheek at a small visible dab of serum, with the bottle away from the face.',
@@ -229,6 +230,8 @@ For each frame provide:
 4. 'on_screen_text': a short punchy ALL-CAPS headline lettered inside the panel, 2 to 5 words. Use "" when a panel needs none.
 5. 'speech_bubble': a very short line the character says in a bubble, at most 6 words. Use "" when a panel needs none.
 6. 'annotations': 0 to 3 very short labels (1 to 3 words each) that arrows point at, calling out a product feature or detail visible in the drawing.
+
+When a shot introduces a bottle or shows its label, specify its upright orientation, closed cap, front-facing label, and where the creator grips it. Keep the reveal, dispensing, and application as distinct actions when they appear as separate beats in the script.
 
 Keep the language concrete and visual. Return valid JSON only.`;
 
