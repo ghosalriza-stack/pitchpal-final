@@ -39,16 +39,29 @@ const STORYBOARD_STYLE = [
   'light cross-hatching only for depth. Single panel with a thin black border.',
 ].join(' ');
 
+function buildActionPrompt(frame) {
+  return [
+    `Capture this exact moment: ${frame.action || frame.scene}`,
+    frame.scene && `Camera and composition: ${frame.scene}`,
+    'Depict one instant from the scripted action. If camera notes conflict with the action, preserve the action and adjust framing to show it.',
+    'Give each prop a physically plausible orientation and grip for what the subject is doing. Keep hands, props, their contact points, and the visible result in frame. Match the specified count and placement of objects, and keep their appearance consistent across shots.',
+    'Prefer a clear gesture, an unobstructed subject, and only the props needed for this shot. Exclude incidental movements, extra hands, and actions from later shots.',
+    'For a product reveal or label-display shot with a bottle, hold the bottle upright, with its flat base down and its cap or pump closed at the top. Face the front label toward the camera and grip the sides or base so the label is visible. Keep the presenter upright and the bottle beside the face or at chest height. Show dispensing or application only when the shot explicitly calls for it.',
+    'Make the scripted action readable at thumbnail size. Prioritize the contact point and the visible result over faces, scenery, or packaging. Use a tight detail shot when the action happens on skin.',
+    'For a swatch comparison, show the exact number of distinct color strokes directly on the skin. Place side-by-side swatches on the back of one hand unless the shot explicitly calls for separate hands. Leave a clear strip of bare skin between strokes and show their different shades or finishes. Keep fingers clear of the finished swatches. If the shot shows a swatch being applied, show the applicator tip touching the skin at the end of the stroke. Omit faces, mirrors, captions, and color labels in this close-up.',
+    'For serum application, show fingertips touching the cheek at a small visible dab of serum, with the bottle away from the face.',
+  ].filter(Boolean).join(' ');
+}
+
 // Composes the final artist prompt so the style and recurring character stay
 // identical across frames instead of relying on the model to repeat them.
 function buildImagePrompt(frame, character) {
   // The model's sentences often already end in a period; strip it so composing
   // them together does not produce doubled punctuation.
   const sentence = (value) => String(value || '').trim().replace(/\.+$/, '');
-  const parts = [STORYBOARD_STYLE];
+  const parts = [buildActionPrompt(frame), STORYBOARD_STYLE];
 
   if (character) parts.push(`The recurring character in every panel: ${sentence(character)}.`);
-  parts.push(`Scene: ${sentence(frame.scene || frame.action)}.`);
 
   if (frame.on_screen_text) {
     parts.push(`Bold hand-lettered all-caps headline inside the panel reading "${frame.on_screen_text}".`);
@@ -109,12 +122,7 @@ async function generateRecraftPreview(apiKey, frame, character) {
     aspect_ratio: '9:16',
     n: 1,
     prompt: [
-      `Capture this exact moment: ${frame.action || frame.scene}`,
-      frame.scene && `Camera and composition: ${frame.scene}`,
-      'For a product reveal or label-display shot with a bottle, hold the bottle upright, with its flat base down and its cap or pump closed at the top. Face the front label toward the camera and grip the sides or base so the label is visible. Keep the presenter upright and the bottle beside the face or at chest height. Show dispensing or application only when the shot explicitly calls for it.',
-      'Make the scripted action readable at thumbnail size. Prioritize the contact point and the visible result over faces, scenery, or packaging. Use a tight detail shot when the action happens on skin.',
-      'For a swatch comparison, show the exact number of distinct color strokes directly on the skin. Place side-by-side swatches on the back of one hand unless the shot explicitly calls for separate hands. Leave a clear strip of bare skin between strokes and show their different shades or finishes. Keep fingers clear of the finished swatches. If the shot shows a swatch being applied, show the applicator tip touching the skin at the end of the stroke. Omit faces, mirrors, captions, and color labels in this close-up.',
-      'For serum application, show fingertips touching the cheek at a small visible dab of serum, with the bottle away from the face.',
+      buildActionPrompt(frame),
       character && `When the creator is visible, use this appearance: ${character}`,
       'Professional commercial storyboard in clean, continuous ink outlines with natural anatomy and a white background. Use color only for the featured product and visible swatches. Preserve the shade differences described in the shot. Keep the decisive gesture, key prop, and contact point in frame. No shading, paper texture, captions, or decorative borders.',
     ].filter(Boolean).join(' '),
@@ -231,6 +239,7 @@ For each frame provide:
 5. 'speech_bubble': a very short line the character says in a bubble, at most 6 words. Use "" when a panel needs none.
 6. 'annotations': 0 to 3 very short labels (1 to 3 words each) that arrows point at, calling out a product feature or detail visible in the drawing.
 
+For every shot, describe a single visible action with enough physical detail to draw it. When hands interact with a prop, specify who holds it, how it is oriented, what touches what, and the visible result. Preserve any counts and placements the script requests.
 When a shot introduces a bottle or shows its label, specify its upright orientation, closed cap, front-facing label, and where the creator grips it. Keep the reveal, dispensing, and application as distinct actions when they appear as separate beats in the script.
 
 Keep the language concrete and visual. Return valid JSON only.`;
