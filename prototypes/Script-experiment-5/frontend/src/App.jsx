@@ -387,7 +387,7 @@ function App() {
         },
         boldMove: {
           hook: "Visual: Tossing old cluttered makeup bag aside.\nAudio: 'I stopped using 5 products after trying this ONE.'",
-          setup: "Pain: Spending $200 on multi-step routines that do nothing.\nBenefit: All-in-one minimal powerhouse formula.",
+          setup: "Pain: Spending ₹2,000 on multi-step routines that do nothing.\nBenefit: All-in-one minimal powerhouse formula.",
           content: "Visual: Instant before vs after split screen.\nVO: 'The results speak for themselves.'",
           cta: "Visual: Winking at camera.\nVO: 'Tag a friend who needs to try this now!'"
         }
