@@ -29,6 +29,7 @@ function App() {
 
   // Advanced / technical settings - collapsed by default
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [provider, setProvider] = useState('openrouter');
   const [apiKey, setApiKey] = useState('');
   const [textModel, setTextModel] = useState('gemini-3.6-flash');
   const [imageModel, setImageModel] = useState('gemini-2.5-flash-image');
@@ -105,7 +106,7 @@ function App() {
       const response = await fetch(`${API_BASE}/api/generate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ apiKey, textModel, imageModel, contentGoal, targetAudience, brief, script }),
+        body: JSON.stringify({ apiKey, provider, textModel, imageModel, contentGoal, targetAudience, brief, script }),
       });
 
       const data = await response.json();
@@ -126,7 +127,7 @@ function App() {
       const response = await fetch(`${API_BASE}/api/pitch`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ apiKey, textModel, script, ...creatorInfo }),
+        body: JSON.stringify({ apiKey, provider, textModel, script, ...creatorInfo }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Failed to generate pitch');
@@ -308,18 +309,27 @@ function App() {
 
                   {showAdvanced && (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4 p-4 bg-slate-50/70 border border-slate-200/60 rounded-2xl">
+                      <label className="md:col-span-2 text-xs font-bold text-slate-500">
+                        Provider
+                        <select value={provider} onChange={(event) => { setProvider(event.target.value); setApiKey(''); }}
+                          className="mt-1 w-full border border-slate-200 rounded-xl p-2.5 bg-white">
+                          <option value="openrouter">OpenRouter + Recraft preview</option>
+                          <option value="gemini">Google Gemini</option>
+                        </select>
+                      </label>
                       <div className="md:col-span-2">
                         <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-                          API Key <span className="text-slate-400 font-normal">(optional, server defaults to root .env)</span>
+                          {provider === 'openrouter' ? 'OpenRouter API Key' : 'Gemini API Key'} <span className="text-slate-400 font-normal">(optional, server defaults to root .env)</span>
                         </label>
                         <input
                           type="password"
                           value={apiKey}
                           onChange={(e) => setApiKey(e.target.value)}
-                          placeholder="AIzaSy... / leave blank for server default"
+                          placeholder="Leave blank to use the server key"
                           className="w-full border border-slate-200 rounded-xl p-2.5 text-xs outline-none focus:ring-2 focus:ring-pink-500 bg-white"
                         />
                       </div>
+                      {provider === 'openrouter' ? <p className="md:col-span-2 text-xs text-slate-500">GPT-4o mini drafts the storyboard. Recraft renders frame 1 only.</p> : <>
                       <div>
                         <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Text Model</label>
                         <select
@@ -343,6 +353,7 @@ function App() {
                           <option value="gemini-3.1-flash-image">Gemini 3.1 Flash Image</option>
                         </select>
                       </div>
+                      </>}
                     </div>
                   )}
                 </div>

@@ -140,6 +140,8 @@ app.post('/api/generate', async (req, res) => {
             - Core Idea: ${coreIdea}
             ${personalizationInstruction}
 
+            When the brief does not specify a currency, write any prices or spending amounts in Indian rupees (INR), using the ₹ symbol and Indian digit grouping. Preserve explicitly specified prices and currencies from the brief.
+
             Generate 3 distinct script variations:
             1. "simple": A simple, safe, and direct script.
             2. "bestMatch": The best matching script for the requested audience and idea.
