@@ -11,6 +11,7 @@ const API_BASE_URL = 'http://localhost:5003/api';
 
 // Where the Storyboard Studio app is served.
 const STORYBOARD_STUDIO_URL = 'http://localhost:5173';
+const STORYBOARD_API_URL = 'http://localhost:3001/api/generate';
 
 // Sample identity matching homescreen.pdf (@rizzzz)
 const DEMO_USER = {
@@ -70,51 +71,6 @@ const COUNTRIES = [
   { name: 'United Arab Emirates', code: '+971', flag: '🇦🇪' },
   { name: 'Singapore', code: '+65', flag: '🇸🇬' }
 ];
-
-const FrameImage = ({ promptText, hfKey, index }) => {
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
-
-  useEffect(() => {
-    setLoading(true);
-    setError(false);
-  }, [promptText, hfKey]);
-
-  const imageUrl = `${API_BASE_URL.replace('/api', '')}/api/image?prompt=${encodeURIComponent(promptText)}&hfKey=${encodeURIComponent(hfKey)}&seed=${index * 100}`;
-
-  return (
-    <div className="relative group w-full flex flex-col items-center justify-center p-2">
-      {loading && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/90 z-10 space-y-2 rounded-xl">
-          <Loader2 className="animate-spin w-6 h-6 text-pink-500" />
-          <span className="text-xs text-pink-600 font-semibold">Drawing ink sketch...</span>
-        </div>
-      )}
-      
-      {error ? (
-        <div className="p-3 text-center text-xs text-rose-500 border border-rose-200 bg-rose-50 rounded-xl">
-          Failed to load sketch fallback.
-        </div>
-      ) : (
-        <>
-          <img 
-            src={imageUrl} 
-            alt="Frame scene" 
-            onLoad={() => setLoading(false)}
-            onError={() => {
-              setLoading(false);
-              setError(true);
-            }}
-            className="max-h-[200px] w-auto object-contain rounded-xl border border-slate-200 shadow-sm"
-          />
-          <small className="text-[10px] text-slate-500 mt-2 text-center italic block max-w-[280px] px-2 truncate leading-tight group-hover:whitespace-normal group-hover:break-words">
-            "{promptText}"
-          </small>
-        </>
-      )}
-    </div>
-  );
-};
 
 function App() {
   const [user, setUser] = useState(() => {
@@ -257,14 +213,6 @@ function App() {
   const [storyboardFrames, setStoryboardFrames] = useState(null);
   const [isStoryboardLoading, setIsStoryboardLoading] = useState(false);
   const [storyboardError, setStoryboardError] = useState('');
-  const [hfKey, setHfKey] = useState(() => {
-    try {
-      return localStorage.getItem('pitchpal_hf_key') || '';
-    } catch {
-      return '';
-    }
-  });
-
   const dropdownRef = useRef(null);
   const profileDropdownRef = useRef(null);
   const countryDropdownRef = useRef(null);
@@ -292,15 +240,6 @@ function App() {
       document.removeEventListener('mousedown', handleClickOutsideProfile);
     };
   }, []);
-
-  const handleSaveHfKey = (key) => {
-    setHfKey(key);
-    try {
-      localStorage.setItem('pitchpal_hf_key', key);
-    } catch (e) {
-      console.error(e);
-    }
-  };
 
   const handleLoginWithDemo = () => {
     setUser(DEMO_USER);
@@ -468,48 +407,45 @@ function App() {
     const fullScriptText = `HOOK: ${activeScript.hook}\nSETUP: ${activeScript.setup}\nCONTENT: ${activeScript.content}\nCTA: ${activeScript.cta}`;
 
     try {
-      const response = await axios.post(`${API_BASE_URL}/storyboard`, {
+      const response = await axios.post(STORYBOARD_API_URL, {
+        provider: 'openrouter',
         contentGoal: 'Short-form social pitch video',
         targetAudience: analysis.audience,
         brief: analysis.coreIdea,
         script: fullScriptText
       });
 
-      if (response.data?.frames) {
+      if (response.data?.frames?.length) {
         setStoryboardFrames(response.data.frames);
       } else {
         throw new Error('No frames returned');
       }
     } catch (error) {
-      console.error('Error generating storyboard frames:', error);
+      setStoryboardError(error.response?.data?.error || 'Could not reach Storyboard Studio. Showing draft shot notes.');
       // Smart visual fallback frames
       setStoryboardFrames([
         {
           frame_number: '01',
           action: 'Close-up dynamic hook shot introducing the product with sleek in-panel headline',
           voiceover: activeScript.hook,
-          image_prompt: 'Black and white storyboard line art sketch of a smiling beauty creator swatching cosmetics on cheek, clean ink drawing',
           director_notes: 'Fast zoom in (0-3s), high energy lighting'
         },
         {
           frame_number: '02',
           action: 'Medium shot demonstrating pain point vs immediate solution',
           voiceover: activeScript.setup,
-          image_prompt: 'Storyboard panel line art of hands demonstrating skincare bottle with speech bubble and label annotations',
           director_notes: 'Split screen comparison'
         },
         {
           frame_number: '03',
           action: 'Over-the-shoulder perspective showing seamless application and radiant texture',
           voiceover: activeScript.content,
-          image_prompt: 'Black and white storyboard drawing of creator looking into mirror applying skincare serum, clean ink sketch',
           director_notes: 'Macro focus on finish'
         },
         {
           frame_number: '04',
           action: 'Hero call to action shot holding the product packaging with radiant smile',
           voiceover: activeScript.cta,
-          image_prompt: 'Line art advertising storyboard of creator holding product bottle next to smiling face, bold all-caps headline',
           director_notes: 'Outro graphic overlay'
         }
       ]);
@@ -1523,7 +1459,7 @@ function App() {
                   Step 4 of 4 — Visual Storyboard
                 </span>
                 <h2 className="text-2xl font-extrabold text-slate-900 mt-2">Your Storyboard Panels</h2>
-                <p className="text-xs text-slate-500">Visualizing the script structure with generated line art sketches.</p>
+                <p className="text-xs text-slate-500">Shot notes for your script, with one Recraft preview for the opening shot.</p>
               </div>
 
               <button 
@@ -1531,50 +1467,21 @@ function App() {
                 disabled={isStoryboardLoading}
                 className="text-xs font-bold text-pink-700 bg-pink-50 hover:bg-pink-100 border border-pink-200 px-3.5 py-2 rounded-full transition-all shadow-xs flex items-center gap-1.5"
               >
-                <RefreshCw className="w-3.5 h-3.5" /> Redraw Frames
+                <RefreshCw className="w-3.5 h-3.5" /> Regenerate Storyboard
               </button>
             </div>
 
-            {/* Hugging Face API Key Config */}
-            <div className="bg-white/80 border border-slate-200/80 p-4 rounded-2xl space-y-2">
-              <div className="flex items-center justify-between flex-wrap gap-2">
-                <div>
-                  <h4 className="font-bold text-xs text-slate-800">Hugging Face Access Token (Optional)</h4>
-                  <p className="text-[11px] text-slate-400">Provide an HF token for Stable Diffusion drawing, or leave blank to use the free public fallback renderer.</p>
-                </div>
-                <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noreferrer" className="text-xs text-pink-600 font-bold hover:underline">Get Token ↗</a>
-              </div>
-              <div className="flex gap-2">
-                <input 
-                  type="password" 
-                  placeholder="hf_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" 
-                  value={hfKey} 
-                  onChange={(e) => handleSaveHfKey(e.target.value)} 
-                  className="flex-1 border border-slate-200 rounded-xl p-2.5 text-xs font-mono focus:ring-2 focus:ring-pink-500 bg-white"
-                />
-                {hfKey && (
-                  <button 
-                    onClick={() => handleSaveHfKey('')} 
-                    className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold"
-                  >
-                    Clear
-                  </button>
-                )}
-              </div>
-            </div>
+            {storyboardError && (
+              <p role="status" className="bg-rose-50 border border-rose-200 p-4 rounded-2xl text-rose-700 text-sm">
+                {storyboardError}
+              </p>
+            )}
 
             {/* Storyboard Rendering */}
             {isStoryboardLoading ? (
               <div className="py-16 text-center space-y-4">
                 <Loader2 className="animate-spin w-10 h-10 mx-auto text-pink-500" />
                 <h3 className="text-base font-bold text-slate-800">⏳ Sketching your storyboard... Please wait...</h3>
-              </div>
-            ) : storyboardError ? (
-              <div className="bg-rose-50 border border-rose-200 p-6 rounded-2xl text-center space-y-3">
-                <p className="text-rose-700 font-semibold text-sm">⚠️ {storyboardError}</p>
-                <button onClick={handleGenerateStoryboard} className="bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold px-4 py-2 rounded-full">
-                  Retry Storyboard Generation
-                </button>
               </div>
             ) : storyboardFrames ? (
               <div className="space-y-6">
@@ -1591,11 +1498,13 @@ function App() {
                       </div>
                       
                       <div className="flex-1 flex flex-col items-center justify-center p-2 border border-dashed border-slate-200 rounded-2xl bg-white min-h-[200px] relative overflow-hidden">
-                        <FrameImage 
-                          promptText={frame.image_prompt} 
-                          hfKey={hfKey} 
-                          index={index + 1}
-                        />
+                        {frame.imageUrl ? (
+                          <img src={frame.imageUrl} alt={frame.action} className="w-full max-w-[200px] aspect-[9/16] object-contain rounded-xl" />
+                        ) : (
+                          <p className="px-2 text-xs text-center text-slate-500">
+                            {frame.imageError || (index === 0 ? 'Preview unavailable' : 'Shot notes only')}
+                          </p>
+                        )}
                       </div>
                     </div>
                     
@@ -1608,9 +1517,9 @@ function App() {
                         <p className="text-slate-800 text-xs md:text-sm leading-relaxed whitespace-pre-line font-medium">
                           {frame.action}
                         </p>
-                        {frame.director_notes && (
+                        {(frame.scene || frame.director_notes) && (
                           <div className="text-[11px] text-slate-500 mt-2 pt-2 border-t border-dashed border-slate-200">
-                            <span className="font-bold text-slate-700">Director Notes:</span> {frame.director_notes}
+                            <span className="font-bold text-slate-700">Director Notes:</span> {frame.scene || frame.director_notes}
                           </div>
                         )}
                       </div>

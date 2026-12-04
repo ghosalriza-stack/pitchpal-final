@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
-import { Agent, setGlobalDispatcher } from 'undici';
+import { EnvHttpProxyAgent, setGlobalDispatcher } from 'undici';
 import { GoogleGenAI } from '@google/genai';
 
 // The standalone project uses its own .env, with the monorepo root as a fallback.
@@ -15,9 +15,9 @@ dotenv.config({ path: [path.resolve(__dirname, '../.env'), path.resolve(__dirnam
 // fetch (built on undici) races IPv6 addresses alongside IPv4 ones and
 // stalls until every attempt times out - surfacing as a generic
 // "fetch failed" / ETIMEDOUT error regardless of DNS lookup order.
-// Forcing the global dispatcher to connect over IPv4 only avoids that stall.
+// Keep IPv4 connections while honoring the environment's HTTP proxy settings.
 dns.setDefaultResultOrder('ipv4first');
-setGlobalDispatcher(new Agent({ connect: { family: 4 } }));
+setGlobalDispatcher(new EnvHttpProxyAgent({ connect: { family: 4 } }));
 
 const app = express();
 app.use(cors());
@@ -111,9 +111,11 @@ async function generateRecraftPreview(apiKey, frame, character) {
     prompt: [
       `Capture this exact moment: ${frame.action || frame.scene}`,
       frame.scene && `Camera and composition: ${frame.scene}`,
+      'Make the scripted action readable at thumbnail size. Prioritize the contact point and the visible result over faces, scenery, or packaging. Use a tight detail shot when the action happens on skin.',
+      'For a swatch comparison, show the exact number of distinct color strokes directly on the skin. Place side-by-side swatches on the back of one hand unless the shot explicitly calls for separate hands. Leave a clear strip of bare skin between strokes and show their different shades or finishes. Keep fingers clear of the finished swatches. If the shot shows a swatch being applied, show the applicator tip touching the skin at the end of the stroke. Omit faces, mirrors, captions, and color labels in this close-up.',
       'For serum application, show fingertips touching the cheek at a small visible dab of serum, with the bottle away from the face.',
       character && `When the creator is visible, use this appearance: ${character}`,
-      'Professional commercial storyboard in clean, continuous ink outlines with natural anatomy and a white background. Use muted blush pink only on the product. Keep the decisive gesture, key prop, and contact point in frame. No shading, paper texture, captions, or decorative borders.',
+      'Professional commercial storyboard in clean, continuous ink outlines with natural anatomy and a white background. Use color only for the featured product and visible swatches. Preserve the shade differences described in the shot. Keep the decisive gesture, key prop, and contact point in frame. No shading, paper texture, captions, or decorative borders.',
     ].filter(Boolean).join(' '),
   });
   const image = data.data?.[0]?.b64_json;
